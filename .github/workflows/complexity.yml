@@ -1,0 +1,78 @@
+name: complexity
+
+on:
+  push:
+    branches: [main]
+    paths: ['lib/**', '.github/workflows/complexity.yml']
+  pull_request:
+    paths: ['lib/**', '.github/workflows/complexity.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  complexity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.40.2'
+
+      - name: Install analysis dependencies
+        run: cpanm --notest Perl::Critic@1.156
+
+      - name: Record source and analysis environment
+        run: |
+          mkdir -p complexity-reports
+          git rev-parse HEAD > complexity-reports/revision.txt
+          git rev-parse HEAD:lib >> complexity-reports/revision.txt
+          perl -V > complexity-reports/environment.txt
+          perl -MPerl::Critic -MPPI -e 'print "Perl::Critic $Perl::Critic::VERSION\nPPI $PPI::VERSION\n"' >> complexity-reports/environment.txt
+          perl -MExtUtils::Installed -e 'my $i = ExtUtils::Installed->new; for my $m (sort $i->modules) { my $v = eval { $i->version($m) }; print "$m $v\n" if defined $v }' >> complexity-reports/environment.txt
+
+      - name: Report approximate per-routine McCabe scores
+        run: |
+          set -o pipefail
+          # Informational only: never fail solely because a score is high.
+          # Use PPI rather than counting keywords in strings or POD.
+          perl -MPPI -MPerl::Critic::Utils::McCabe=calculate_mccabe_of_sub -MFile::Find -e '
+            use strict;
+            use warnings;
+            my @files;
+            find({ no_chdir => 1, wanted => sub {
+              push @files, $File::Find::name if -f $_ && /\.pm\z/;
+            } }, "lib");
+            die "No modules found\n" unless @files;
+            my @rows;
+            for my $file (sort @files) {
+              my $doc = PPI::Document->new($file)
+                or die "Cannot parse $file\n";
+              my $subs = $doc->find("PPI::Statement::Sub");
+              die "Cannot inspect $file\n" unless defined $subs;
+              for my $sub (@{ $subs || [] }) {
+                next unless defined $sub->name && $sub->block;
+                my $score = calculate_mccabe_of_sub($sub);
+                die "Missing score for $file\n" unless defined $score;
+                push @rows, [$score, $file, $sub->location->[0], $sub->name];
+              }
+            }
+            die "No named subroutines found\n" unless @rows;
+            print "mccabe\tfile\tline\tsubroutine\n";
+            for my $row (sort {
+              $b->[0] <=> $a->[0] || $a->[1] cmp $b->[1] || $a->[2] <=> $b->[2]
+            } @rows) {
+              print join("\t", @$row), "\n";
+            }
+          ' | tee complexity-reports/mccabe.tsv
+
+      - name: Upload complexity artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: complexity-perl-5.40.2
+          path: complexity-reports/
+          if-no-files-found: warn
