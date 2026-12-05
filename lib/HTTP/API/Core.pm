@@ -112,39 +112,7 @@ sub request {
     die "query must be a hash reference\n" if ref($query) ne 'HASH';
     $url = _append_query($url, $query);
 
-    my $request_headers = exists $opts{headers} ? delete($opts{headers}) : {};
-    die "headers must be a hash reference\n" if ref($request_headers) ne 'HASH';
-    _validate_header_values($request_headers);
-    my %headers = %{ $self->{headers} };
-    # A header hash may contain multiple spellings of the same name.
-    # Matching values are safe; deterministic spelling avoids hash-order drift.
-    for my $name (sort keys %$request_headers) {
-        my $wanted = lc $name;
-        delete @headers{ grep { lc($_) eq $wanted } keys %headers };
-        $headers{$name} = $request_headers->{$name};
-    }
-
-    if (exists $opts{idempotency}) {
-        my $idempotency = delete $opts{idempotency};
-        die "idempotency must be a hash reference\n"
-            if ref($idempotency) ne 'HASH';
-
-        my %copy = %$idempotency;
-        my $key = delete $copy{key};
-        my $header = delete $copy{header};
-
-        my $key_ref = ref($key);
-        die "idempotency key must be a non-empty scalar\n"
-            if !defined($key) || $key_ref ne '' || $key eq '';
-        my $header_ref = ref($header);
-        die "idempotency header must be a non-empty scalar\n"
-            if !defined($header) || $header_ref ne '' || $header eq '';
-        die "unknown idempotency option: $_\n" for sort keys %copy;
-
-        my $wanted = lc $header;
-        my $already = grep { lc($_) eq $wanted } keys %headers;
-        $headers{$header} = "$key" if !$already;
-    }
+    my $headers = _prepare_request_headers($self, \%opts);
 
     die "json and content request options are mutually exclusive\n"
         if exists($opts{json}) && exists($opts{content});
@@ -162,8 +130,8 @@ sub request {
                 message  => "failed to encode JSON request: $@",
             );
         }
-        _set_header_if_absent(\%headers, 'content-type', 'application/json');
-        _set_header_if_absent(\%headers, 'accept', 'application/json');
+        _set_header_if_absent($headers, 'content-type', 'application/json');
+        _set_header_if_absent($headers, 'accept', 'application/json');
     }
     elsif (exists $opts{content}) {
         $content = delete $opts{content};
@@ -197,7 +165,7 @@ sub request {
         my $context = {
             method  => $method,
             url     => $url,
-            headers => { %headers },
+            headers => { %$headers },
             content => $content,
             attempt => $attempt,
         };
@@ -266,6 +234,45 @@ sub request {
     }
 
     die "unreachable retry state\n";
+}
+
+sub _prepare_request_headers {
+    my ($self, $opts) = @_;
+    my $request_headers = exists $opts->{headers} ? delete($opts->{headers}) : {};
+    die "headers must be a hash reference\n" if ref($request_headers) ne 'HASH';
+    _validate_header_values($request_headers);
+    my %headers = %{ $self->{headers} };
+    # A header hash may contain multiple spellings of the same name.
+    # Matching values are safe; deterministic spelling avoids hash-order drift.
+    for my $name (sort keys %$request_headers) {
+        my $wanted = lc $name;
+        delete @headers{ grep { lc($_) eq $wanted } keys %headers };
+        $headers{$name} = $request_headers->{$name};
+    }
+
+    if (exists $opts->{idempotency}) {
+        my $idempotency = delete $opts->{idempotency};
+        die "idempotency must be a hash reference\n"
+            if ref($idempotency) ne 'HASH';
+
+        my %copy = %$idempotency;
+        my $key = delete $copy{key};
+        my $header = delete $copy{header};
+
+        my $key_ref = ref($key);
+        die "idempotency key must be a non-empty scalar\n"
+            if !defined($key) || $key_ref ne '' || $key eq '';
+        my $header_ref = ref($header);
+        die "idempotency header must be a non-empty scalar\n"
+            if !defined($header) || $header_ref ne '' || $header eq '';
+        die "unknown idempotency option: $_\n" for sort keys %copy;
+
+        my $wanted = lc $header;
+        my $already = grep { lc($_) eq $wanted } keys %headers;
+        $headers{$header} = "$key" if !$already;
+    }
+
+    return \%headers;
 }
 
 sub _request_once {
