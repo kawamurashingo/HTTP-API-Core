@@ -11,6 +11,7 @@ use Time::Local qw(timegm);
 use HTTP::API::Core::Response;
 use HTTP::API::Core::Error;
 use HTTP::API::Core::Pagination;
+use HTTP::API::Core::_Query qw(_append_query);
 
 our $VERSION = '1.16';
 
@@ -572,52 +573,6 @@ sub _retry_after_delay {
 
     my $delay = $epoch - $now;
     return $delay > 0 ? $delay : 0;
-}
-
-sub _append_query {
-    my ($url, $query) = @_;
-    my @pairs;
-
-    for my $key (sort keys %$query) {
-        die "query parameter names must be scalars\n" if ref($key) ne '';
-        my $value = $query->{$key};
-        next if !defined $value;
-
-        my @values;
-        if (ref($value) eq 'ARRAY') {
-            die "query parameter array values must contain only scalars or undef\n"
-                if grep { defined($_) && ref($_) ne '' } @$value;
-            @values = grep { defined $_ } @$value;
-        }
-        elsif (ref($value) ne '') {
-            die "query values must be scalars, array references, or undef\n";
-        }
-        else {
-            @values = ($value);
-        }
-
-        push @pairs, map {
-            _uri_escape($key) . '=' . _uri_escape($_)
-        } @values;
-    }
-
-    return $url if !@pairs;
-
-    my $fragment = '';
-    if ($url =~ s/(#.*)\z//) {
-        $fragment = $1;
-    }
-
-    my $separator = index($url, '?') >= 0 ? '&' : '?';
-    return $url . $separator . join('&', @pairs) . $fragment;
-}
-
-sub _uri_escape {
-    my ($value) = @_;
-    my $bytes = defined($value) ? "$value" : '';
-    utf8::encode($bytes) if utf8::is_utf8($bytes);
-    $bytes =~ s/([^A-Za-z0-9\-._~])/sprintf('%%%02X', ord($1))/ge;
-    return $bytes;
 }
 
 sub _validate_request_url {

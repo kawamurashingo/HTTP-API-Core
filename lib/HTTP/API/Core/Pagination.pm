@@ -2,6 +2,7 @@ package HTTP::API::Core::Pagination;
 
 use strict;
 use warnings;
+use HTTP::API::Core::_Query qw(_append_query);
 
 sub new {
     my $class = shift;
@@ -269,49 +270,6 @@ sub _extract {
         }
     }
     return $value;
-}
-
-sub _append_query {
-    my ($url, $query) = @_;
-    my @pairs;
-    for my $key (sort keys %$query) {
-        die "query parameter names must be scalars\n" if ref($key) ne '';
-        my $value = $query->{$key};
-        next if !defined $value;
-
-        my @values;
-        if (ref($value) eq 'ARRAY') {
-            die "query parameter array values must contain only scalars or undef\n"
-                if grep { defined($_) && ref($_) ne '' } @$value;
-            @values = grep { defined $_ } @$value;
-        }
-        elsif (ref($value) ne '') {
-            die "query values must be scalars, array references, or undef\n";
-        }
-        else {
-            @values = ($value);
-        }
-
-        push @pairs, map { _escape($key) . '=' . _escape($_) } @values;
-    }
-    return $url if !@pairs;
-
-    my $fragment = '';
-    if ($url =~ s/(#.*)\z//) {
-        $fragment = $1;
-    }
-
-    my $sep = index($url, '?') >= 0 ? '&' : '?';
-    return $url . $sep . join('&', @pairs) . $fragment;
-}
-
-sub _escape {
-    my ($value) = @_;
-    $value = '' if !defined $value;
-    my $bytes = "$value";
-    utf8::encode($bytes) if utf8::is_utf8($bytes);
-    $bytes =~ s/([^A-Za-z0-9\-._~])/sprintf('%%%02X', ord($1))/ge;
-    return $bytes;
 }
 
 1;

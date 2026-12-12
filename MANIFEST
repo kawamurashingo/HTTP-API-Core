@@ -35,6 +35,7 @@ lib/HTTP/API/Core/Form.pm
 lib/HTTP/API/Core/Pagination.pm
 lib/HTTP/API/Core/RateLimit.pm
 lib/HTTP/API/Core/Response.pm
+lib/HTTP/API/Core/_Query.pm
 t/00-load.t
 t/ascii-http-numeric-fields.t
 t/ascii-configuration-digits.t
