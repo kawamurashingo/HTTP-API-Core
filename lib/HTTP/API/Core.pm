@@ -165,7 +165,9 @@ sub request {
             _run_request_attempt($self, $context, $hooks);
         return $response if defined $response;
 
-        push @history, { attempt => $attempt, summary => $error->log_summary };
+        my $elapsed = $error->elapsed;
+        push @history, { attempt => $attempt, summary => $error->log_summary,
+            elapsed => defined($elapsed) && $elapsed =~ /\A[0-9]+(?:\.[0-9]+)?\z/ ? sprintf('%.6f', $elapsed) : 'unknown' };
         shift @history if @history > 20;
         $error->{_diagnostic_attempts} = $attempt;
         $error->{_diagnostic_history} = [ map { +{%$_} } @history ];
