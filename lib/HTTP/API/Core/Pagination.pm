@@ -2,6 +2,7 @@ package HTTP::API::Core::Pagination;
 
 use strict;
 use warnings;
+use Scalar::Util qw(blessed);
 use HTTP::API::Core::_Query qw(_append_query);
 
 sub new {
@@ -137,8 +138,25 @@ sub _fetch_page {
         if defined($self->{max_pages})
         && $self->{pages_fetched} >= $self->{max_pages};
     my $url = $self->_request_url;
-    my $response = $self->{client}->get($url, %{ $self->{request} });
-    my $data = $response->json;
+    my ($response, $data);
+    my $ok = eval {
+        $response = $self->{client}->get($url, %{ $self->{request} });
+        $data = $response->json;
+        1;
+    };
+    if (!$ok) {
+        my $error = $@;
+        if (blessed($error) && $error->isa('HTTP::API::Core::Error')) {
+            $error->{_diagnostic_pagination} = {
+                mode => $self->{mode},
+                pages_fetched => $self->{pages_fetched},
+                ($self->{mode} eq 'offset' ? (offset => $self->{current_offset}) : ()),
+                ($self->{mode} eq 'page' ? (page => $self->{current_page}) : ()),
+                (defined $self->{page_size} ? (page_size => $self->{page_size}) : ()),
+            };
+        }
+        die $error;
+    }
     my $items = _extract($data, $self->{items}, $response, $self->{response_aware_extractors});
 
     die "pagination items extractor must return an array reference\n" if ref($items) ne 'ARRAY';

@@ -150,6 +150,7 @@ sub request {
         ? $retry->{attempts}
         : 1;
     my $attempt = 0;
+    my @history;
 
     while (1) {
         my $context = {
@@ -163,6 +164,13 @@ sub request {
         my ($response, $error, $dispatched_method) =
             _run_request_attempt($self, $context, $hooks);
         return $response if defined $response;
+
+        my $elapsed = $error->elapsed;
+        push @history, { attempt => $attempt, summary => $error->log_summary,
+            elapsed => defined($elapsed) && $elapsed =~ /\A[0-9]+(?:\.[0-9]+)?\z/ ? sprintf('%.6f', $elapsed) : 'unknown' };
+        shift @history if @history > 20;
+        $error->{_diagnostic_attempts} = $attempt;
+        $error->{_diagnostic_history} = [ map { +{%$_} } @history ];
 
         die $error if $attempt >= $attempts
             || !$error->retryable
