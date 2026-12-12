@@ -137,18 +137,7 @@ sub request {
         $content = delete $opts{content};
     }
 
-    my $retry = exists $opts{retry} ? delete($opts{retry}) : $self->{retry};
-    my $retry_ref = ref($retry);
-    if ($retry_ref eq 'HASH' && $retry != $self->{retry}) {
-        $retry = _normalize_retry($retry);
-    }
-    elsif ($retry_ref eq '') {
-        $retry = $retry ? $self->{retry} : _normalize_retry({ attempts => 1 });
-    }
-    elsif ($retry_ref ne 'HASH') {
-        die "retry must be a hash reference or scalar switch\n";
-    }
-
+    my $retry = _request_retry_policy($self, \%opts);
     my $request_hooks = exists $opts{hooks}
         ? _normalize_hooks(delete($opts{hooks}))
         : {};
@@ -161,57 +150,18 @@ sub request {
         : 1;
     my $attempt = 0;
 
-    while (++$attempt <= $attempts) {
+    while (1) {
         my $context = {
             method  => $method,
             url     => $url,
             headers => { %$headers },
             content => $content,
-            attempt => $attempt,
+            attempt => ++$attempt,
         };
 
-        my $hook_error = _run_hooks($hooks->{before_request}, $context);
-        die _hook_error($hook_error, $method, $url) if defined $hook_error;
-        _validate_request_context($context);
-
-        # Hooks may change the method. Keep the actual dispatched method for
-        # retry eligibility even if on_error hooks later mutate the context.
-        my $dispatched_method = $context->{method};
-        my $started_at = time;
-        $context->{started_at} = $started_at;
-
-        my ($response, $error, $elapsed) = $self->_request_once(
-            $dispatched_method,
-            $context->{url},
-            $context->{headers},
-            $context->{content},
-        );
-
-        $context->{elapsed} = $elapsed;
-        $context->{request_id} = defined($response)
-            ? $response->request_id
-            : defined($error) ? $error->request_id : undef;
-
-        if ($response) {
-            my $after_error = _run_hooks(
-                $hooks->{after_response},
-                $response,
-                $context,
-            );
-            die _hook_error(
-                $after_error,
-                $context->{method},
-                $context->{url},
-            ) if defined $after_error;
-            return $response;
-        }
-
-        my $on_error_error = _run_hooks($hooks->{on_error}, $error, $context);
-        die _hook_error(
-            $on_error_error,
-            $context->{method},
-            $context->{url},
-        ) if defined $on_error_error;
+        my ($response, $error, $dispatched_method) =
+            _run_request_attempt($self, $context, $hooks);
+        return $response if defined $response;
 
         die $error if $attempt >= $attempts
             || !$error->retryable
@@ -220,8 +170,47 @@ sub request {
         my $delay = _retry_delay($retry, $attempt, $error);
         sleep($delay) if $delay > 0;
     }
+}
 
-    die "unreachable retry state\n";
+sub _request_retry_policy {
+    my ($self, $opts) = @_;
+    my $default = $self->{retry};
+    my $retry = exists $opts->{retry} ? delete($opts->{retry}) : $default;
+    my $type = ref($retry);
+    if ($type eq 'HASH') {
+        return $retry == $default ? $default : _normalize_retry($retry);
+    }
+    die "retry must be a hash reference or scalar switch\n" if $type ne '';
+    return $retry ? $default : _normalize_retry({ attempts => 1 });
+}
+
+sub _run_request_attempt {
+    my ($self, $context, $hooks) = @_;
+    my ($method, $url) = @$context{qw(method url)};
+    my $hook_error = _run_hooks($hooks->{before_request}, $context);
+    die _hook_error($hook_error, $method, $url) if defined $hook_error;
+    _validate_request_context($context);
+
+    # Snapshot the normalized method before on_error can change the context.
+    my $dispatched_method = $context->{method};
+    $context->{started_at} = time;
+    my ($response, $error, $elapsed) = $self->_request_once(
+        $dispatched_method,
+        $context->{url},
+        $context->{headers},
+        $context->{content},
+    );
+
+    my ($callbacks, $result) = defined($response)
+        ? ($hooks->{after_response}, $response)
+        : ($hooks->{on_error}, $error);
+    $context->{elapsed} = $elapsed;
+    $context->{request_id} = $result->request_id;
+    $hook_error = _run_hooks($callbacks, $result, $context);
+    die _hook_error($hook_error, $context->{method}, $context->{url})
+        if defined $hook_error;
+
+    return ($response, $error, $dispatched_method);
 }
 
 sub _validate_request_context {
