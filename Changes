@@ -1,6 +1,6 @@
 Revision history for HTTP-API-Core
 
-Unreleased
+1.17  2026-12-13
     - Add safe error diagnostics, opt-in bounded URL/body/request ID output,
       retry attempt history and pagination failure context (#299).
     - Reject an explicitly undefined pagination start_page with the
