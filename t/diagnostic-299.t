@@ -23,4 +23,11 @@ like($error->diagnostic(include_body => 1, max_body => 6), qr/body=secret \[trun
 my $history = $error->retry_history;
 $history->[0]{summary} = 'changed';
 unlike($error->diagnostic, qr/changed/, 'defensive history copy');
+my $pager = $api->paginate('/search', mode => 'offset', start_offset => 50,
+    page_size => 10, items => 'issues', total => 'total');
+eval { $pager->next };
+my $page_error = $@;
+is($page_error->pagination_context->{offset}, 50, 'failed offset');
+like($page_error->diagnostic, qr/pagination_page_size=10/, 'page size diagnostic');
+like($page_error->diagnostic, qr/elapsed=/, 'attempt timing');
 done_testing;
