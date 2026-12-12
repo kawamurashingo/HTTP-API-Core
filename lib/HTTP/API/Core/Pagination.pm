@@ -54,7 +54,6 @@ sub new {
         request         => exists($args{request}) ? delete($args{request}) : {},
         buffer          => [],
         finished        => 0,
-        started         => 0,
         pages_fetched   => 0,
         seen            => {},
     }, $class;
@@ -137,113 +136,77 @@ sub _fetch_page {
         if defined($self->{max_pages})
         && $self->{pages_fetched} >= $self->{max_pages};
     my $url = $self->_request_url;
-    my $first_page = !$self->{started};
     my $response = $self->{client}->get($url, %{ $self->{request} });
     my $data = $response->json;
     my $items = _extract($data, $self->{items}, $response, $self->{response_aware_extractors});
 
     die "pagination items extractor must return an array reference\n" if ref($items) ne 'ARRAY';
 
-    # Stage iterator updates until the continuation is fully validated.
-    # A failed page must not leave items in the buffer or advance the cursor.
-    my %update = (
-        buffer => [ @$items ],
-        started => 1,
-        pages_fetched => $self->{pages_fetched} + 1,
-    );
-    my %seen = %{ $self->{seen} };
-
-    # Continuations must not revisit the initial page or a supplied cursor.
-    # These values were previously absent from the seen-continuation set.
-    if ($first_page) {
-        if ($self->{mode} eq 'next_url') {
-            $seen{"url:$url"} = 1;
-        }
-        elsif ($self->{mode} eq 'cursor'
-            && defined($self->{cursor}) && $self->{cursor} ne '') {
-            $seen{"cursor:$self->{cursor}"} = 1;
-        }
-    }
-
-    if ($self->{mode} eq 'next_url') {
-        my $next = _extract($data, $self->{next}, $response, $self->{response_aware_extractors});
-        die "pagination next URL continuation must be a scalar\n" if defined($next) && ref($next) ne '';
-        if (!defined($next) || $next eq '') {
-            $update{finished} = 1;
-        }
-        else {
-            $self->_guard_next_url_origin($next);
-            $self->_guard_continuation("url:$next", \%seen);
-            $update{path} = $next;
-        }
-    }
-    elsif ($self->{mode} eq 'cursor') {
-        my $next = _extract($data, $self->{next}, $response, $self->{response_aware_extractors});
-        die "pagination cursor continuation must be a scalar\n" if defined($next) && ref($next) ne '';
-        if (!defined($next) || $next eq '') {
-            $update{finished} = 1;
-        }
-        else {
-            $self->_guard_continuation("cursor:$next", \%seen);
-            $update{cursor} = $next;
-        }
-    }
-    elsif ($self->{mode} eq 'offset') {
-        # Advance by the actual number of items returned. Services may impose
-        # a smaller page size than requested, so an explicit total is the most
-        # reliable completion signal for offset-based APIs.
-        my $next_offset = $self->{current_offset} + @$items;
-        my $finished = !@$items;
-
-        if (defined $self->{total}) {
-            my $total = _extract($data, $self->{total}, $response, $self->{response_aware_extractors});
-            die "pagination total extractor must return a non-negative integer\n"
-                if !_non_negative_integer($total);
-            $finished = 1 if $next_offset >= $total;
-        }
-        elsif (defined $self->{has_more}) {
-            $finished = 1
-                if !_extract($data, $self->{has_more}, $response, $self->{response_aware_extractors});
-        }
-        elsif (defined $self->{page_size}) {
-            $finished = 1 if @$items < $self->{page_size};
-        }
-
-        if ($finished) {
-            $update{finished} = 1;
-        }
-        else {
-            $update{current_offset} = $next_offset;
-        }
+    # Snapshot items before calling any continuation extractor. Commit the
+    # page, including its loop history, only after all checks succeed.
+    my $buffer = [ @$items ];
+    my ($visited, $field, $value);
+    if ($self->{mode} eq 'next_url' || $self->{mode} eq 'cursor') {
+        $visited = $self->{mode} eq 'next_url' ? $url : $self->{cursor};
+        ($field, $value) = $self->_continuation_update($data, $response, $visited);
     }
     else {
-        my $has_more;
-        if (defined $self->{has_more}) {
-            $has_more = _extract($data, $self->{has_more}, $response, $self->{response_aware_extractors}) ? 1 : 0;
-        }
-        elsif (defined $self->{page_size}) {
-            $has_more = @$items >= $self->{page_size} ? 1 : 0;
-        }
-        else {
-            $has_more = @$items ? 1 : 0;
-        }
-
-        if ($has_more) {
-            $update{current_page} = $self->{current_page} + 1;
-        }
-        else {
-            $update{finished} = 1;
-        }
+        ($field, $value) = $self->_numbered_page_update($data, $response, scalar @$items);
     }
 
-    $update{finished} = 1 if !@$items && $self->{mode} eq 'page' && !defined($self->{has_more});
-    $update{seen} = \%seen;
-    $self->{$_} = $update{$_} for keys %update;
+    $self->{seen}{$visited} = 1 if defined($visited) && $visited ne '';
+    $self->{$field} = $value;
+    $self->{buffer} = $buffer;
+    ++$self->{pages_fetched};
+}
+
+sub _continuation_update {
+    my ($self, $data, $response, $current) = @_;
+    my $next = _extract($data, $self->{next}, $response, $self->{response_aware_extractors});
+    my $is_url = $self->{mode} eq 'next_url';
+    my $label = $is_url ? 'next URL' : 'cursor';
+    die "pagination $label continuation must be a scalar\n" if ref($next) ne '';
+    return (finished => 1) if !defined($next) || $next eq '';
+
+    $self->_guard_next_url_origin($next) if $is_url;
+    # The current page is not in the committed history yet. Check it
+    # explicitly so even the first URL or a supplied cursor cannot loop.
+    if ((defined($current) && $next eq $current) || exists $self->{seen}{$next}) {
+        my $type = $is_url ? 'url' : 'cursor';
+        die "pagination continuation repeated: $type\n";
+    }
+    return $is_url ? (path => $next) : (cursor => $next);
+}
+
+sub _numbered_page_update {
+    my ($self, $data, $response, $count) = @_;
+    my $offset_mode = $self->{mode} eq 'offset';
+    # A service may return fewer items than requested. Advance by the
+    # returned count, even when an explicit total overrides the size hint.
+    my $next_offset = $offset_mode ? $self->{current_offset} + $count : undef;
+    my $has_more;
+    if ($offset_mode && defined $self->{total}) {
+        my $total = _extract($data, $self->{total}, $response, $self->{response_aware_extractors});
+        die "pagination total extractor must return a non-negative integer\n"
+            if !_non_negative_integer($total);
+        $has_more = $next_offset < $total;
+    }
+    elsif (defined $self->{has_more}) {
+        $has_more = _extract($data, $self->{has_more}, $response, $self->{response_aware_extractors});
+    }
+    else {
+        $has_more = $count >= ($self->{page_size} // 1);
+    }
+
+    # Only page numbers can advance past an empty page with has_more set.
+    return (finished => 1) if !$has_more || ($offset_mode && !$count);
+    return (current_offset => $next_offset) if $offset_mode;
+    return (current_page => $self->{current_page} + 1);
 }
 
 sub _request_url {
     my ($self) = @_;
-    return $self->{path} if $self->{mode} eq 'next_url' && $self->{started};
+    return $self->{path} if $self->{mode} eq 'next_url' && $self->{pages_fetched};
 
     my %query = %{ $self->{query} };
     if ($self->{mode} eq 'page') {
@@ -284,17 +247,6 @@ sub _guard_next_url_origin {
     # The server-controlled continuation may contain credentials.
     die "cross-origin pagination continuation rejected\n"
         if $base_scheme ne $next_scheme || $base_authority ne $next_authority;
-}
-
-sub _guard_continuation {
-    my ($self, $key, $seen) = @_;
-    $seen = $self->{seen} if !defined $seen;
-    if ($seen->{$key}++) {
-        # Keep the error useful without echoing a token or URL from an API.
-        my ($type) = $key =~ /\A(url|cursor):/;
-        $type = 'unknown' if !defined $type;
-        die "pagination continuation repeated: $type\n";
-    }
 }
 
 sub _extract {
