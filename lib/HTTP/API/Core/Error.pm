@@ -97,9 +97,7 @@ sub diagnostic {
         my $limit = $method eq 'body' ? $max : 4096;
         my $truncated = length($v) > $limit;
         $v = substr($v, 0, $limit);
-        $v =~ s/[\x00-\x1f\x7f-\x9f]/sprintf("\\x%02X", ord(
-1;
-))/ge;
+        $v =~ s/[\x00-\x1f\x7f-\x9f]/sprintf("\\x%02X", ord($&))/ge;
         push @lines, "$method=$v" . ($truncated ? ' [truncated]' : '');
     }
     return join("\n", @lines);
