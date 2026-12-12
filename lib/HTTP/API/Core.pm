@@ -172,19 +172,7 @@ sub request {
 
         my $hook_error = _run_hooks($hooks->{before_request}, $context);
         die _hook_error($hook_error, $method, $url) if defined $hook_error;
-        my $context_method_ref = ref($context->{method});
-        die "method must be a non-empty scalar\n"
-            if !defined($context->{method}) || $context_method_ref ne '' || $context->{method} eq '';
-        # Hooks may supply a different method spelling. Normalize the actual
-        # dispatched method before transport, metadata, and retry decisions.
-        $context->{method} = uc($context->{method});
-        _validate_request_url($context->{url});
-        die "headers must be a hash reference\n"
-            if ref($context->{headers}) ne 'HASH';
-        _validate_header_values($context->{headers});
-        my $context_content_ref = ref($context->{content});
-        die "content must be a scalar or undef\n"
-            if defined($context->{content}) && $context_content_ref ne '';
+        _validate_request_context($context);
 
         # Hooks may change the method. Keep the actual dispatched method for
         # retry eligibility even if on_error hooks later mutate the context.
@@ -234,6 +222,24 @@ sub request {
     }
 
     die "unreachable retry state\n";
+}
+
+sub _validate_request_context {
+    my ($context) = @_;
+    my $context_method_ref = ref($context->{method});
+    die "method must be a non-empty scalar\n"
+        if !defined($context->{method}) || $context_method_ref ne '' || $context->{method} eq '';
+    # Hooks may supply a different method spelling. Normalize the actual
+    # dispatched method before transport, metadata, and retry decisions.
+    $context->{method} = uc($context->{method});
+    _validate_request_url($context->{url});
+    die "headers must be a hash reference\n"
+        if ref($context->{headers}) ne 'HASH';
+    _validate_header_values($context->{headers});
+    my $context_content_ref = ref($context->{content});
+    die "content must be a scalar or undef\n"
+        if defined($context->{content}) && $context_content_ref ne '';
+    return;
 }
 
 sub _prepare_request_headers {
