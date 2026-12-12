@@ -6,10 +6,11 @@ use warnings;
 sub new {
     my $class = shift;
     die "pagination options must be key/value pairs\n" if @_ % 2;
-    die "pagination option names must be scalars\n"
-        if grep { ref($_) ne '' } @_[ grep { $_ % 2 == 0 } 0 .. $#_ ];
+    for (my $i = 0; $i < @_; $i += 2) {
+        die "pagination option names must be scalars\n" if ref($_[$i]) ne '';
+    }
     my %args = @_;
-    die "client is required\n" if !exists $args{client} || !defined $args{client};
+    die "client is required\n" if !defined $args{client};
     my $client = delete $args{client};
     my $path   = delete $args{path};
     die "path is required\n" if !defined $path;
@@ -25,23 +26,21 @@ sub new {
     my $items = delete($args{items});
     $items = 'items' if !defined $items;
 
-    my $response_aware_extractors = delete($args{response_aware_extractors});
-    die "response_aware_extractors must be a scalar\n"
-        if defined($response_aware_extractors) && ref($response_aware_extractors) ne '';
-    my $allow_cross_origin = delete($args{allow_cross_origin});
-    die "allow_cross_origin must be a scalar\n"
-        if defined($allow_cross_origin) && ref($allow_cross_origin) ne '';
+    for my $flag (qw(response_aware_extractors allow_cross_origin)) {
+        die "$flag must be a scalar\n" if ref($args{$flag}) ne '';
+    }
 
     my $self = bless {
         client          => $client,
         path            => $path,
         mode            => $mode,
         items           => $items,
-        next            => exists($args{next}) ? delete($args{next}) : ($mode eq 'cursor' ? 'next_cursor' : 'next'),
+        next            => exists($args{next}) ? delete($args{next})
+                            : ($mode eq 'cursor' ? 'next_cursor' : 'next'),
         has_more        => delete($args{has_more}),
         total           => delete($args{total}),
-        response_aware_extractors => $response_aware_extractors ? 1 : 0,
-        allow_cross_origin => $allow_cross_origin ? 1 : 0,
+        response_aware_extractors => delete($args{response_aware_extractors}) ? 1 : 0,
+        allow_cross_origin => delete($args{allow_cross_origin}) ? 1 : 0,
         page_param      => exists($args{page_param}) ? delete($args{page_param}) : 'page',
         page_size_param => exists($args{page_size_param}) ? delete($args{page_size_param}) : 'per_page',
         page_size       => delete($args{page_size}),
@@ -60,6 +59,13 @@ sub new {
         seen            => {},
     }, $class;
 
+    _validate_pagination_options($self);
+    die "unknown pagination option: $_\n" for sort keys %args;
+    return $self;
+}
+
+sub _validate_pagination_options {
+    my ($self) = @_;
     for my $name (qw(items next has_more total)) {
         next if !defined $self->{$name};
         die "pagination $name extractor must be a code reference or scalar path\n"
@@ -74,22 +80,25 @@ sub new {
         if defined($self->{cursor}) && ref($self->{cursor}) ne '';
     die "query must be a hash reference\n" if ref($self->{query}) ne 'HASH';
     die "request must be a hash reference\n" if ref($self->{request}) ne 'HASH';
-    die "page_size must be a positive integer\n"
-        if defined($self->{page_size}) && (ref($self->{page_size}) ne '' || $self->{page_size} !~ /\A[0-9]+\z/ || $self->{page_size} < 1);
-    die "max_pages must be a positive integer\n"
-        if defined($self->{max_pages})
-        && (ref($self->{max_pages}) ne ''
-            || $self->{max_pages} !~ /\A[0-9]+\z/
-            || $self->{max_pages} < 1);
+    for my $name (qw(page_size max_pages)) {
+        next if !defined $self->{$name};
+        die "$name must be a positive integer\n" if !_positive_integer($self->{$name});
+    }
     die "start_page must be a positive integer\n"
-        if ref($self->{current_page}) ne '' || $self->{current_page} !~ /\A[0-9]+\z/ || $self->{current_page} < 1;
+        if !_positive_integer($self->{current_page});
     die "start_offset must be a non-negative integer\n"
-        if !defined($self->{current_offset})
-        || ref($self->{current_offset}) ne ''
-        || $self->{current_offset} !~ /\A[0-9]+\z/;
-    die "unknown pagination option: $_\n" for sort keys %args;
+        if !_non_negative_integer($self->{current_offset});
+    return;
+}
 
-    return $self;
+sub _positive_integer {
+    my ($value) = @_;
+    return _non_negative_integer($value) && $value >= 1;
+}
+
+sub _non_negative_integer {
+    my ($value) = @_;
+    return defined($value) && ref($value) eq '' && $value =~ /\A[0-9]+\z/;
 }
 
 sub next {
@@ -189,8 +198,7 @@ sub _fetch_page {
         if (defined $self->{total}) {
             my $total = _extract($data, $self->{total}, $response, $self->{response_aware_extractors});
             die "pagination total extractor must return a non-negative integer\n"
-                if !defined($total) || ref($total) ne ''
-                || $total !~ /\A[0-9]+\z/;
+                if !_non_negative_integer($total);
             $finished = 1 if $next_offset >= $total;
         }
         elsif (defined $self->{has_more}) {
