@@ -268,6 +268,15 @@ Failures use `HTTP::API::Core::Error` with machine-readable categories:
 
 Application code can inspect fields such as `category`, `status`, `retryable`, and `request_id` instead of parsing human-readable messages. For routine logs, `$error->log_summary` avoids emitting raw URLs, diagnostics, headers, or bodies that may contain credentials.
 
+For incident investigation, `$error->diagnostic` returns safe metadata, including available retry history and pagination position. `attempts`, `retry_history` and `pagination_context` expose structured metadata. Explicitly opt in to potentially sensitive details only in protected logs:
+
+```perl
+warn $error->diagnostic(include_url => 1, include_body => 1,
+    include_request_id => 1, max_body => 4096), "\n";
+```
+
+The history retains at most 20 failed attempts. Body limits apply before control-character escaping. URLs and bodies may contain credentials or private data.
+
 See [docs/ERRORS.md](docs/ERRORS.md).
 
 ### Hooks and observability
