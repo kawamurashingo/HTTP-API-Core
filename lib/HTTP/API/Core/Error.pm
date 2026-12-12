@@ -73,6 +73,7 @@ sub log_summary {
 }
 
 
+sub pagination_context { +{%{ $_[0]->{_diagnostic_pagination} || {} }} }
 sub attempts { $_[0]->{_diagnostic_attempts} }
 sub retry_history { [ map { +{%$_} } @{ $_[0]->{_diagnostic_history} || [] } ] }
 
@@ -86,8 +87,15 @@ sub diagnostic {
         my $v = $self->$name();
         push @lines, "$name=$v" if defined($v) && $v =~ /\A[0-9]{1,12}(?:\.[0-9]{1,12})?\z/;
     }
+    my $pagination = $self->pagination_context;
+    for my $key (qw(mode pages_fetched offset page page_size)) {
+        my $v = $pagination->{$key};
+        next unless defined $v;
+        next unless $key eq 'mode' ? $v =~ /\A(?:offset|page|cursor|next_url)\z/ : $v =~ /\A[0-9]{1,20}\z/;
+        push @lines, "pagination_$key=$v";
+    }
     for my $entry (@{ $self->retry_history }) {
-        push @lines, join(' ', 'attempt=' . $entry->{attempt}, $entry->{summary});
+        push @lines, join(' ', 'attempt=' . $entry->{attempt}, $entry->{summary}, 'elapsed=' . $entry->{elapsed});
     }
     for my $pair ([include_url => 'url'], [include_body => 'body'], [include_request_id => 'request_id']) {
         next unless $opts{$pair->[0]};
@@ -179,6 +187,12 @@ Returns multiline diagnostic information with safe metadata by default.
 C<include_url>, C<include_body> and C<include_request_id> explicitly expose
 potentially sensitive data. Use only in protected logs. C<max_body> limits
 body characters before control-character escaping (default 4096, maximum 65536).
+
+=head2 pagination_context
+
+Returns a defensive copy of numeric page position and pagination mode when
+an HTTP or JSON decoding error occurs during page retrieval. No cursor or URL
+is included.
 
 =head2 attempts, retry_history
 
