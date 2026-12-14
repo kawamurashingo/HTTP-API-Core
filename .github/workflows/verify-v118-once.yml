@@ -1,0 +1,52 @@
+name: One-off v1.18 publication and live verification
+on:
+  push:
+    branches: ['verify/v1.18-cpan-live-306']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.18
+          persist-credentials: false
+      - name: Verify CPAN archive against published release SHA256
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --max-time 60 \
+            https://cpan.metacpan.org/authors/id/S/SH/SHINGO/HTTP-API-Core-1.18.tar.gz \
+            -o "$RUNNER_TEMP/HTTP-API-Core-1.18.tar.gz"
+          cd "$RUNNER_TEMP"
+          echo '8a8c0f6cdefc3239792add1c2fdeae3b85b31d733480e0d156efc98a74c836c1  HTTP-API-Core-1.18.tar.gz' | sha256sum --check
+          wc -c HTTP-API-Core-1.18.tar.gz
+      - uses: shogo82148/actions-setup-perl@v1
+        if: ${{ !cancelled() }}
+        with:
+          perl-version: '5.40'
+      - name: Install verification dependencies
+        if: ${{ !cancelled() }}
+        run: cpanm --notest HTTP::Tiny JSON::PP IO::Socket::SSL Net::SSLeay Mozilla::CA
+      - name: Bounded anonymous HTTPS smoke test from tagged source
+        if: ${{ !cancelled() }}
+        env:
+          PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT: '0'
+        run: |
+          perl -Ilib -MHTTP::API::Core -MHTTP::Tiny -MIO::Socket::SSL -MNet::SSLeay -MTest::More -e '
+            diag("Perl=$] Core=$HTTP::API::Core::VERSION HTTP::Tiny=$HTTP::Tiny::VERSION SSL=$IO::Socket::SSL::VERSION SSLeay=$Net::SSLeay::VERSION");
+            is($HTTP::API::Core::VERSION, "1.18", "tagged version");
+            ok(HTTP::Tiny->new->verify_SSL, "HTTP::Tiny TLS verification enabled");
+            my $github = HTTP::API::Core->new(base_url => "https://api.github.com", timeout => 15, retry => { attempts => 1 }, headers => { "User-Agent" => "HTTP-API-Core-maintenance-check", Accept => "application/vnd.github+json" });
+            my $r = $github->get("/repos/kawamurashingo/HTTP-API-Core");
+            is($r->status, 200, "GitHub HTTP status");
+            is($r->json->{full_name}, "kawamurashingo/HTTP-API-Core", "GitHub JSON contract");
+            my $pager = $github->paginate("/repos/kawamurashingo/HTTP-API-Core/issues", mode => "next_url", response_aware_extractors => 1, items => sub { $_[0] }, next => sub { my $link = $_[1]->header("link") || ""; for my $part (split /,\s*/, $link) { return $1 if $part =~ /<([^>]+)>;\s*rel="next"/; } return undef; }, query => { per_page => 1, state => "all" }, max_pages => 2);
+            my $first = $pager->next; my $second = $pager->next;
+            ok(ref($first) eq "HASH" && ref($second) eq "HASH" && $first->{number} != $second->{number}, "two distinct items across same-origin pages");
+            my $cpan = HTTP::API::Core->new(base_url => "https://fastapi.metacpan.org", timeout => 15, retry => { attempts => 1 });
+            my $m = $cpan->get("/v1/release/SHINGO/HTTP-API-Core-1.18");
+            is($m->status, 200, "MetaCPAN HTTP status");
+            is($m->json->{name}, "HTTP-API-Core-1.18", "MetaCPAN release metadata");
+            done_testing();
+          '
