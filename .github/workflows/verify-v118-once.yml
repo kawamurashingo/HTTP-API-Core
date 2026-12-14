@@ -14,6 +14,7 @@ jobs:
           ref: v1.18
           persist-credentials: false
       - name: Verify CPAN archive against published release SHA256
+        id: archive
         run: |
           curl --fail --silent --show-error --location --proto '=https' --max-time 60 \
             https://cpan.metacpan.org/authors/id/S/SH/SHINGO/HTTP-API-Core-1.18.tar.gz \
@@ -29,7 +30,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: cpanm --notest HTTP::Tiny JSON::PP IO::Socket::SSL Net::SSLeay Mozilla::CA
       - name: Bounded anonymous HTTPS smoke test from verified CPAN archive
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         env:
           PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT: '0'
         run: |
@@ -49,7 +50,7 @@ jobs:
             done_testing();
           '
       - name: Independently verify MetaCPAN release metadata
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         env:
           PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT: '0'
         run: |
