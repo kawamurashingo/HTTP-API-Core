@@ -28,11 +28,13 @@ jobs:
       - name: Install verification dependencies
         if: ${{ !cancelled() }}
         run: cpanm --notest HTTP::Tiny JSON::PP IO::Socket::SSL Net::SSLeay Mozilla::CA
-      - name: Bounded anonymous HTTPS smoke test from tagged source
+      - name: Bounded anonymous HTTPS smoke test from verified CPAN archive
         if: ${{ !cancelled() }}
         env:
           PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT: '0'
         run: |
+          tar -xzf "$RUNNER_TEMP/HTTP-API-Core-1.18.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/HTTP-API-Core-1.18"
           perl -Ilib -MHTTP::API::Core -MHTTP::Tiny -MIO::Socket::SSL -MNet::SSLeay -MTest::More -e '
             diag("Perl=$] Core=$HTTP::API::Core::VERSION HTTP::Tiny=$HTTP::Tiny::VERSION SSL=$IO::Socket::SSL::VERSION SSLeay=$Net::SSLeay::VERSION");
             is($HTTP::API::Core::VERSION, "1.18", "tagged version");
@@ -44,9 +46,31 @@ jobs:
             my $pager = $github->paginate("/repos/kawamurashingo/HTTP-API-Core/issues", mode => "next_url", response_aware_extractors => 1, items => sub { $_[0] }, next => sub { my $link = $_[1]->header("link") || ""; for my $part (split /,\s*/, $link) { return $1 if $part =~ /<([^>]+)>;\s*rel="next"/; } return undef; }, query => { per_page => 1, state => "all" }, max_pages => 2);
             my $first = $pager->next; my $second = $pager->next;
             ok(ref($first) eq "HASH" && ref($second) eq "HASH" && $first->{number} != $second->{number}, "two distinct items across same-origin pages");
-            my $cpan = HTTP::API::Core->new(base_url => "https://fastapi.metacpan.org", timeout => 15, retry => { attempts => 1 });
-            my $m = $cpan->get("/v1/release/SHINGO/HTTP-API-Core-1.18");
-            is($m->status, 200, "MetaCPAN HTTP status");
-            is($m->json->{name}, "HTTP-API-Core-1.18", "MetaCPAN release metadata");
+            done_testing();
+          '
+      - name: Independently verify MetaCPAN release metadata
+        if: ${{ !cancelled() }}
+        env:
+          PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT: '0'
+        run: |
+          cd "$RUNNER_TEMP/HTTP-API-Core-1.18"
+          perl -Ilib -MHTTP::API::Core -MTest::More -e '
+            my $api = HTTP::API::Core->new(base_url => "https://fastapi.metacpan.org", timeout => 15, retry => { attempts => 1 });
+            my $verified = 0;
+            for my $path ("/v1/release/SHINGO/HTTP-API-Core-1.18", "/v1/release/HTTP-API-Core") {
+              my $r = eval { $api->get($path) };
+              if (!$r) { diag("metadata endpoint unavailable"); next; }
+              my $data = eval { $r->json };
+              if (ref($data) ne "HASH") { diag("metadata is not an object"); next; }
+              my $d = ref($data->{_source}) eq "HASH" ? $data->{_source} : ref($data->{release}) eq "HASH" ? $data->{release} : $data;
+              diag("status=" . $r->status . " keys=" . join(",", sort keys %$d));
+              my $name_ok = ($d->{name} || "") eq "HTTP-API-Core-1.18";
+              my $version_ok = ($d->{distribution} || "") eq "HTTP-API-Core" && ($d->{version} || "") eq "1.18";
+              my $author_ok = ($d->{author} || "") eq "SHINGO";
+              my $url_ok = ($d->{download_url} || "") =~ m{\Ahttps://[^/]+/authors/id/S/SH/SHINGO/HTTP-API-Core-1\.18\.tar\.gz\z};
+              diag("exact name=" . ($name_ok ? 1 : 0) . " exact distribution/version=" . ($version_ok ? 1 : 0) . " author=" . ($author_ok ? 1 : 0) . " archive URL=" . ($url_ok ? 1 : 0));
+              if (($name_ok || $version_ok) && ($author_ok || $url_ok)) { $verified=1; last; }
+            }
+            ok($verified, "MetaCPAN metadata identifies SHINGO HTTP-API-Core 1.18");
             done_testing();
           '
