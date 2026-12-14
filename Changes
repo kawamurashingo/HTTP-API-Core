@@ -1,6 +1,6 @@
 Revision history for HTTP-API-Core
 
-Unreleased
+1.18  2026-12-15
     - Reject malformed diagnostic option lists, unknown options and
       reference-valued flags or body limits before formatting, without
       Perl warnings. Valid diagnostic output remains unchanged.
