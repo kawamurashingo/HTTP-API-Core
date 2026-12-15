@@ -324,6 +324,27 @@ Adapters can be coderefs or objects with a `request` method. Transport exception
 
 See [docs/TRANSPORT.md](docs/TRANSPORT.md).
 
+#### Proxy URL error before the first request
+
+Without a custom transport, Core constructs an `HTTP::Tiny` client, which
+checks inherited proxy URLs during initialization, before sending a request.
+If initialization reports a malformed proxy URL, check the scheme, host, and
+port against your approved proxy configuration. For example,
+`http://proxy.example.invalid:8080/` has the expected form. Adding a destination
+to `no_proxy` does not make a malformed proxy URL valid.
+
+To isolate the default transport, run this with the same Perl executable,
+module search path, and environment as the failing program. It sends no
+request and prints only the `HTTP::Tiny` version and whether initialization
+succeeded:
+
+```sh
+perl -MHTTP::Tiny -e 'my $ok = eval { HTTP::Tiny->new; 1 }; printf "HTTP::Tiny %s constructor: %s\n", $HTTP::Tiny::VERSION, ($ok ? "OK" : "failed"); exit($ok ? 0 : 1)'
+```
+
+A successful check does not verify proxy connectivity or authentication.
+Do not include proxy URLs or credentials in bug reports.
+
 ## Detailed reference
 
 For the complete behavioral notes and examples—including hooks, observability, rate-limit semantics, all pagination modes, retry policy, response handling, errors, idempotency, and transport adapters—see [docs/REFERENCE.md](docs/REFERENCE.md).
