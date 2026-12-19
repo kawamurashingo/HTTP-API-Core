@@ -14,7 +14,7 @@ make
 make test
 ```
 
-The project supports Perl 5.10 and later. Please avoid introducing dependencies or language features that unnecessarily raise the minimum supported Perl version.
+The project supports Perl 5.8.8 and later. Please avoid introducing dependencies or language features that unnecessarily raise the minimum supported Perl version.
 
 ## Pull requests
 
