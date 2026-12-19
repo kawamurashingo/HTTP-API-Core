@@ -17,6 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         perl:
+          - '5.8.8'
           - '5.10'
           - '5.12'
           - '5.14'
@@ -39,8 +40,14 @@ jobs:
       - name: Show Perl version
         run: perl -V
 
+      - name: Check exact minimum interpreter
+        if: matrix.perl == '5.8.8'
+        run: perl -e 'die $] unless $] == 5.008008'
+
       - name: Install dependencies
-        run: cpanm --notest HTTP::Tiny JSON::PP MIME::Base64 Scalar::Util Time::HiRes Test::More
+        run: |
+          cpanm --notest 'ExtUtils::MakeMaker~6.64'
+          cpanm --notest --installdeps .
 
       - name: Configure
         run: perl Makefile.PL

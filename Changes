@@ -1,5 +1,9 @@
 Revision history for HTTP-API-Core
 
+Unreleased
+    - Target Perl 5.8.8, replacing defined-or expressions and declaring
+      build and test prerequisites for older installations (#310).
+
 1.18  2026-12-15
     - Reject malformed diagnostic option lists, unknown options and
       reference-valued flags or body limits before formatting, without

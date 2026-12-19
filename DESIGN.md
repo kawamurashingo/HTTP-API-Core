@@ -261,7 +261,7 @@ the default for subsequent changes is stabilization and maintenance, not growth.
 
 * Prioritize security fixes, demonstrated defects, compatibility, documentation,
   and necessary tooling maintenance.
-* Preserve documented 1.x contracts, Perl 5.10 compatibility, transport
+* Preserve documented 1.x contracts, Perl 5.8.8 compatibility, transport
   independence, and minimal mandatory runtime dependencies.
 * Avoid speculative features, metric-only refactoring, feature-count competition,
   and unnecessary major releases. Refactor only for a concrete maintenance,

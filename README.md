@@ -2,7 +2,7 @@
 
 [![CPAN version](https://img.shields.io/cpan/v/HTTP-API-Core.svg)](https://metacpan.org/dist/HTTP-API-Core)
 [![CI](https://github.com/kawamurashingo/HTTP-API-Core/actions/workflows/test.yml/badge.svg)](https://github.com/kawamurashingo/HTTP-API-Core/actions/workflows/test.yml)
-[![Perl](https://img.shields.io/badge/perl-5.10%2B-blue.svg)](https://www.perl.org/)
+[![Perl](https://img.shields.io/badge/perl-5.8.8%2B-blue.svg)](https://www.perl.org/)
 [![CPAN Testers](https://img.shields.io/badge/CPAN-Testers-blue.svg)](https://www.cpantesters.org/distro/H/HTTP-API-Core.html)
 [![License](https://img.shields.io/badge/license-Perl%205-blue.svg)](https://dev.perl.org/licenses/)
 
@@ -52,6 +52,16 @@ sub get_user {
 ```
 
 The core handles the policy around that request.
+
+## Perl requirements
+
+This development branch targets Perl 5.8.8 and later. On Perl 5.8.8 install
+HTTP::Tiny and JSON::PP from CPAN. Building requires ExtUtils::MakeMaker
+6.64 or later. The tests use Test::More 0.98 or later and parent.
+
+For HTTPS with the default transport, use a current HTTP::Tiny with
+certificate verification enabled, IO::Socket::SSL, Net::SSLeay and a
+trusted CA bundle. Check TLS support separately on older systems.
 
 ## Quick start
 
