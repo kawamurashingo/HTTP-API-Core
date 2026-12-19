@@ -56,7 +56,9 @@ The core handles the policy around that request.
 ## Perl requirements
 
 This development branch targets Perl 5.8.8 and later. On Perl 5.8.8 install
-HTTP::Tiny and JSON::PP from CPAN. Building requires ExtUtils::MakeMaker
+HTTP::Tiny, JSON::PP and Time::Local 1.1901 or later from CPAN.
+The newer Time::Local handles post-2038 Retry-After dates on 64-bit builds.
+Building requires ExtUtils::MakeMaker
 6.64 or later. The tests use Test::More 0.98 or later and parent.
 
 For HTTPS with the default transport, use a current HTTP::Tiny with
