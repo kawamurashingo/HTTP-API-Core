@@ -1,0 +1,111 @@
+name: Publish v1.19 from tested main
+on:
+  push:
+    branches: ['publish/v1.19-1256dc71']
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: '1256dc71ad34f7b66f90fbd599c1f0b30f1be1f0'
+      - name: Require tested main commit
+        run: test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+
+      - name: Set up Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.40'
+
+      - name: Validate release version
+        env:
+          VERSION: '1.19'
+        run: |
+          set -eu
+          case "$VERSION" in
+            ''|*[!0-9.]*)
+              echo "version must contain only digits and dots" >&2
+              exit 1
+              ;;
+          esac
+
+          module_version=$(perl -Ilib -MHTTP::API::Core -e 'print $HTTP::API::Core::VERSION')
+          if [ "$module_version" != "$VERSION" ]; then
+            echo "requested version $VERSION does not match module version $module_version" >&2
+            exit 1
+          fi
+
+          if ! awk -v version="$VERSION" '$1 == version && NF == 2 && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ { found = 1 } END { exit !found }' Changes; then
+            echo "Changes must contain a dated release entry for $VERSION (YYYY-MM-DD)" >&2
+            exit 1
+          fi
+
+          tag="v$VERSION"
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "tag $tag already exists" >&2
+            exit 1
+          fi
+
+      - name: Configure
+        run: perl Makefile.PL
+
+      - name: Run tests
+        run: make test
+
+      - name: Build distribution
+        run: make dist
+
+      - name: Test packaged distribution
+        run: make disttest
+
+      - name: Verify distribution archive
+        env:
+          VERSION: '1.19'
+        run: |
+          set -eu
+          archive="HTTP-API-Core-$VERSION.tar.gz"
+          test -f "$archive"
+          for required in lib/HTTP/API/Core.pm LICENSE CONTRIBUTING.md SECURITY.md META.json; do
+            tar -tzf "$archive" | grep -Fxq "HTTP-API-Core-$VERSION/$required"
+          done
+          tar -xOzf "$archive" "HTTP-API-Core-$VERSION/META.json" |
+            perl -MJSON::PP -0777 -ne '
+              my $meta = decode_json($_);
+              die "wrong distribution name in META.json\n"
+                unless defined($meta->{name}) && $meta->{name} eq "HTTP-API-Core";
+              die "wrong distribution version in META.json\n"
+                unless defined($meta->{version}) && $meta->{version} eq $ENV{VERSION};
+            '
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Create tag
+        env:
+          VERSION: '1.19'
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "HTTP::API::Core $VERSION"
+          git push origin "v$VERSION"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: '1.19'
+        run: |
+          gh release create "v$VERSION" "$ARCHIVE" \
+            --title "HTTP::API::Core $VERSION" \
+            --generate-notes
+
+      - name: Upload distribution artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTTP-API-Core-'1.19'
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
