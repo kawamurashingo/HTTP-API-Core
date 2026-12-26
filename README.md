@@ -6,7 +6,17 @@
 [![CPAN Testers](https://img.shields.io/badge/CPAN-Testers-blue.svg)](https://www.cpantesters.org/distro/H/HTTP-API-Core.html)
 [![License](https://img.shields.io/badge/license-Perl%205-blue.svg)](https://dev.perl.org/licenses/)
 
-**Build REST and JSON API clients in Perl — without replacing your HTTP stack.**
+**Build REST clients in Perl or fetch paginated JSON from the shell.**
+
+The [`http-api-core` CLI](#command-line-interface) ships with version 1.20 and later.
+For an API that accepts `offset` and `limit` and returns `items` and `total`,
+one command fetches every page and writes one JSON value per line.
+
+```bash
+http-api-core get 'https://api.example.com/users' --paginate offset --total total
+```
+
+[Installation](#quick-start) · [CLI options and Jira example](#command-line-interface) · [Perl pagination](#pagination)
 
 `HTTP::API::Core` is a lightweight, dependency-light Perl library for building REST and JSON API clients with retries, pagination, rate-limit handling, authentication, structured errors, JSON handling, observability, idempotency, and pluggable HTTP transports.
 
@@ -24,7 +34,7 @@ Keep using `HTTP::Tiny`, LWP, Mojo::UserAgent, Furl, or your preferred transport
 
 **You write the service-specific methods. HTTP::API::Core handles the plumbing.**
 
-One iterator covers four common pagination styles: next URL, page number, cursor, and offset/limit. Offset pagination supports configurable parameter names and advances by the number of items actually returned, so it can handle server-imposed page-size caps when the API exposes a total count.
+The Perl iterator covers four common pagination styles: next URL, page number, cursor, and offset/limit. Offset pagination supports configurable parameter names and advances by the number of items actually returned, so it can handle server-imposed page-size caps when the API exposes a total count.
 
 ## When should I use HTTP::API::Core?
 
@@ -89,7 +99,62 @@ make test
 
 See the [distribution on MetaCPAN](https://metacpan.org/dist/HTTP-API-Core) for release information and generated module documentation.
 
-Then create a client:
+## Command-line interface
+
+Installing HTTP::API::Core 1.20 or later installs [`http-api-core`](bin/http-api-core).
+If your CPAN mirror still provides an earlier version, you can install the
+[1.20 release](https://github.com/kawamurashingo/HTTP-API-Core/releases/tag/v1.20)
+directly with `cpanm`.
+
+```bash
+cpanm https://github.com/kawamurashingo/HTTP-API-Core/releases/download/v1.20/HTTP-API-Core-1.20.tar.gz
+http-api-core --version
+http-api-core --help
+```
+
+The CLI supports `get URL --paginate offset`. Pass a URL with any filters
+already URL-encoded and leave the pagination parameters to the command.
+The first request starts at offset zero. Each subsequent offset advances
+by the number of items returned, even when the server caps the page size.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--items` | `items` | Path to the result array, such as `data.issues` |
+| `--total` | Unset | Path to the total count, such as `meta.total` |
+| `--offset-param` | `offset` | Query parameter for the starting position |
+| `--limit-param` | `limit` | Query parameter for the requested page size |
+| `--limit` | `100` | Items requested per page |
+| `--max-pages` | `1000` | Fail if another page is needed after this many pages |
+
+**Set `--total` when the server caps page sizes.** Without it, the first
+page shorter than `--limit` ends the search. An empty page always ends it.
+
+### Jira Server or Data Center with jq-lite
+
+Replace the host and filter ID with your own. For authenticated requests,
+set `HTTP_API_CORE_AUTHORIZATION` to the full Authorization header value
+in your environment or CI secret store. The CLI requires HTTPS for this
+header, verifies TLS certificates and disables redirects.
+
+```bash
+set -o pipefail
+URL='https://jira.example.com/rest/api/2/search?jql=filter%3D12345&fields=summary'
+http-api-core get "$URL" --paginate offset \
+    --offset-param startAt --limit-param maxResults --limit 100 \
+    --items issues --total total |
+    jq-lite -Rr 'fromjson | .fields.summary'
+```
+
+The CLI writes one UTF-8 JSON value per line to stdout. The optional
+[`jq-lite`](https://github.com/kawamurashingo/jq-lite) step parses each line
+and prints its summary. Omit the pipe and filter to keep the full issue objects.
+
+Diagnostics go to stderr. Exit codes are `0` for success, `1` for runtime
+failure and `2` for usage errors. A later page can fail after earlier items
+have been printed. Use Bash's `pipefail` and check the pipeline status before
+treating the output as complete.
+
+## Perl client quick start
 
 ```perl
 use HTTP::API::Core;
@@ -203,29 +268,6 @@ my $api = HTTP::API::Core->new(
 Bearer tokens, HTTP Basic authentication, API-key headers, and API-key query parameters are supported. OAuth token acquisition and refresh deliberately remain outside the core.
 
 See [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
-
-### Shell command
-
-Installing HTTP::API::Core also installs [http-api-core](bin/http-api-core).
-Check the installed version with `http-api-core --version`. HTTPS needs
-IO::Socket::SSL and Net::SSLeay. Use an already encoded URL
-without pagination keys. For authenticated HTTPS requests, supply the full
-Authorization header value through HTTP_API_CORE_AUTHORIZATION in the
-environment. TLS verification is enabled and redirects are disabled.
-
-```bash
-set -o pipefail
-http-api-core get "$URL" --paginate offset \
-    --offset-param startAt --limit-param maxResults --limit 100 \
-    --items issues --total total | jq-lite -Rr 'fromjson | .fields.summary'
-```
-
-Each item is one UTF-8 JSON line. Use dotted object paths for nested fields.
-Supply --total if the server caps page sizes. Without it, a short page ends
-iteration. The default --max-pages is 1000. Exit codes are 0 for success,
-1 for runtime failure and 2 for usage errors. Earlier pages can already be
-on stdout when a later page fails. Check pipeline status before using output.
-Run with --help for the available options.
 
 ### Pagination
 
