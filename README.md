@@ -204,6 +204,28 @@ Bearer tokens, HTTP Basic authentication, API-key headers, and API-key query par
 
 See [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
+### Shell example (experimental)
+
+Run [http-api-core](examples/http-api-core) from the checkout. It requires
+HTTP::Tiny 0.056+ and is not installed on PATH. Use an already encoded URL
+without pagination keys. For authenticated HTTPS requests, supply the full
+Authorization header value through HTTP_API_CORE_AUTHORIZATION in the
+environment. TLS verification is enabled and redirects are disabled.
+
+```bash
+set -o pipefail
+perl -Ilib examples/http-api-core get "$URL" --paginate offset \
+    --offset-param startAt --limit-param maxResults --limit 100 \
+    --items issues --total total | jq-lite -Rr 'fromjson | .fields.summary'
+```
+
+Each item is one UTF-8 JSON line. Use dotted object paths for nested fields.
+Supply --total if the server caps page sizes. Without it, a short page ends
+iteration. The default --max-pages is 1000. Exit codes are 0 for success,
+1 for runtime failure and 2 for usage errors. Earlier pages can already be
+on stdout when a later page fails. Check pipeline status before using output.
+Run with --help for the available options.
+
 ### Pagination
 
 Next-URL, page-number, cursor, and offset pagination share one iterator interface:
