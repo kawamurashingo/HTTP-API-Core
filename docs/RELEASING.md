@@ -14,6 +14,32 @@ This document is the release checklist for maintainers. The goal is to make a re
 
 For a major release such as 1.00, also confirm that every interface listed under the 1.0 criteria in `DESIGN.md` has explicit documentation and regression coverage.
 
+## Rehearse without publishing
+
+Use a fresh, disposable checkout of an already published tag. This tests
+the local build and packaging steps without needing GitHub write access
+or PAUSE credentials. In that checkout, with the normal build and test
+prerequisites installed, run:
+
+```sh
+perl Makefile.PL
+make test
+make disttest
+make dist
+```
+
+Stop on any failure. List the contents of the generated
+`HTTP-API-Core-VERSION.tar.gz` and inspect `META.json` in the archive.
+Check that the distribution name and version match the chosen release and
+that the compatibility and security documentation is present. Record the tag,
+commit, Perl version, commands, and results so another maintainer can
+repeat the rehearsal. The local archive is for inspection only; it need not
+be byte-identical to the previously published artifact.
+
+Do not change the version, dispatch the release workflow, push a tag, or
+upload the rehearsal archive. This rehearsal does not verify publishing
+permissions or replace the authorized release checklist.
+
 ## Prepare the release commit
 
 1. Update `our $VERSION` in `lib/HTTP/API/Core.pm`.
