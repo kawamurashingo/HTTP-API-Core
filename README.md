@@ -56,7 +56,7 @@ The core handles the policy around that request.
 ## Perl requirements
 
 HTTP::API::Core 1.19 supports Perl 5.8.8 and later. On Perl 5.8.8 install
-HTTP::Tiny, JSON::PP and Time::Local 1.1901 or later from CPAN.
+HTTP::Tiny 0.056+, JSON::PP and Time::Local 1.1901 or later from CPAN.
 The newer Time::Local handles post-2038 Retry-After dates on 64-bit builds.
 Building requires ExtUtils::MakeMaker
 6.64 or later. The tests use Test::More 0.98 or later and parent.
@@ -204,17 +204,18 @@ Bearer tokens, HTTP Basic authentication, API-key headers, and API-key query par
 
 See [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
-### Shell example (experimental)
+### Shell command
 
-Run [http-api-core](examples/http-api-core) from the checkout. It requires
-HTTP::Tiny 0.056+ and is not installed on PATH. Use an already encoded URL
+Installing HTTP::API::Core also installs [http-api-core](bin/http-api-core).
+Check the installed version with `http-api-core --version`. HTTPS needs
+IO::Socket::SSL and Net::SSLeay. Use an already encoded URL
 without pagination keys. For authenticated HTTPS requests, supply the full
 Authorization header value through HTTP_API_CORE_AUTHORIZATION in the
 environment. TLS verification is enabled and redirects are disabled.
 
 ```bash
 set -o pipefail
-perl -Ilib examples/http-api-core get "$URL" --paginate offset \
+http-api-core get "$URL" --paginate offset \
     --offset-param startAt --limit-param maxResults --limit 100 \
     --items issues --total total | jq-lite -Rr 'fromjson | .fields.summary'
 ```

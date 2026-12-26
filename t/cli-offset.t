@@ -1,9 +1,8 @@
 use strict;
 use warnings;
 use Test::More;
-use HTTP::Tiny ();
-plan skip_all => 'CLI example requires HTTP::Tiny 0.056' if !eval { HTTP::Tiny->VERSION(0.056); 1 };
-require './examples/http-api-core';
+require './bin/http-api-core';
+ok -f 'bin/http-api-core', 'CLI ships with the distribution';
 
 local $ENV{HTTP_API_CORE_AUTHORIZATION} = 'Bearer private';
 my @urls;
