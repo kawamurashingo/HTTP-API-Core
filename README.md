@@ -55,7 +55,7 @@ The core handles the policy around that request.
 
 ## Perl requirements
 
-HTTP::API::Core 1.19 supports Perl 5.8.8 and later. On Perl 5.8.8 install
+HTTP::API::Core 1.20 supports Perl 5.8.8 and later. On Perl 5.8.8 install
 HTTP::Tiny 0.056+, JSON::PP and Time::Local 1.1901 or later from CPAN.
 The newer Time::Local handles post-2038 Retry-After dates on 64-bit builds.
 Building requires ExtUtils::MakeMaker
